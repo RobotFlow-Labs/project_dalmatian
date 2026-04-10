@@ -1,0 +1,69 @@
+[project]
+name = "anima_dalmatian"
+codename = "DALMATIAN"
+wave = 10
+theme = "WARDOG"
+
+[paper]
+title = "Visual Prototype Conditioned Focal Region Generation for UAV-Based Object Detection"
+short_name = "UAVGen"
+arxiv_id = "2604.02966"
+github = "https://github.com/Sirius-Li/UAVGen"
+published_pdf = "papers/uavgen.pdf"
+
+[compute]
+backend = "auto"  # mlx | cuda | auto
+batch_size_mlx = 4
+batch_size_cuda = 16
+
+[verification]
+status = "conditionally_verified_cto_review"
+public_code_available = false
+citations = 0
+shared_public_datasets_present = false
+cto_review_required = true
+
+[yolo26]
+model = "yolo26m.pt"
+finetuned = "yolo26m-uav.pt"
+imgsz = 640
+
+[generation]
+train_resolution = 512
+learning_rate = 1.0e-5
+main_paper_iterations = 60000
+supplement_steps = 30000
+batch_size = 8
+pretrained_diffusion = "FLUX.1-dev"
+
+[prototype_selection]
+tau_det = 0.5
+alpha = 0.5
+latent_percentile = 0.6
+
+[focal_region]
+candidate_resolutions = [256, 512, 1024]
+default_resolution = 256
+cluster_count = 3
+
+[label_refinement]
+tau_ref = 0.5
+alpha = 0.5
+beta = 0.75
+gamma = 0.9
+
+[detector_training]
+paper_general_detector = "GFL-ResNet50"
+paper_uav_detector = "RemDet-X"
+adaptation_detector = "YOLO26"
+gfl_epochs = 12
+gfl_batch_size = 16
+gfl_learning_rate = 0.005
+uav_detector_epochs = 300
+uav_detector_learning_rate = 0.01
+
+[paths]
+dataset_volume = "/Volumes/AIFlowDev/RobotFlowLabs/datasets/"
+papers = "papers"
+repositories = "repositories"
+synthetic = "artifacts/synthetic"

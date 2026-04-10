@@ -1,0 +1,918 @@
+                                                             Visual Prototype Conditioned Focal Region Generation
+                                                                        for UAV-Based Object Detection
+
+                                                              Wenhao Li1,2 , Zimeng Wu1,2 , Yu Wu1,2 , Zehua Fu3 , Jiaxin Chen1,2
+                                              1
+                                                  State Key Laboratory of Virtual Reality Technology and Systems, Beihang University, China
+                                                      2
+                                                        School of Computer Science and Engineering, Beihang University, Beijing, China
+                                                            3
+                                                              Hangzhou Innovation Institute, Beihang University, Hangzhou, China
+                                                         {liwenha0, zimengwu, wuyu22230605, zehua fu, jiaxinchen}@buaa.edu.cn
+
+
+
+
+arXiv:2604.02966v1 [cs.CV] 3 Apr 2026
+                                                                                                           (a) General Data Generation
+                                                                 Abstract                                                         Layout Prompt
+
+                                        Unmanned aerial vehicle (UAV) based object detection is                                                     Generative
+                                                                                                                                  Layout Image
+                                                                                                                                                     Model
+                                        a critical but challenging task, when applied in dynami-               (class, bbox)
+                                        cally changing scenarios with limited annotated training           (b) Visual Prototype Conditioned Focal Region Generation (UAVGen)
+                                        data. Layout-to-image generation approaches have proved                                   Global Prompt
+                                                                                                                                                                 Label Refinement
+                                        effective in promoting detection accuracy by synthesizing
+                                                                                                                                Layout Embedding
+                                        labeled images based on diffusion models. However, they
+                                        suffer from frequently producing artifacts, especially near                                                 Generative
+                                                                                                                                  Layout Image       Model
+                                        layout boundaries of tiny objects, thus substantially limit-          Focal Region
+                                                                                                               (class, bbox)     Visual Prototype
+                                        ing their performance. To address these issues, we pro-
+                                        pose UAVGen, a novel layout-to-image generation frame-             Figure 1. Illustration of different layout-to-images data generation
+                                        work tailored for UAV-based object detection. Specifically,        methods. (a) In general data generation, the layout information
+                                        UAVGen designs a Visual Prototype Conditioned Diffusion            is directly derived from real data, and synthesized data is directly
+                                        Model (VPC-DM) that constructs representative instances            used as training data for the detector. (b) Our UAVGen enhances
+                                        for each class and integrates them into latent embeddings          this paradigm by introducing multi-cue, high-quality layout con-
+                                        for high-fidelity object generation. Moreover, a Focal Re-         ditions for focal regions, as well as refining the synthesized data.
+                                        gion Enhanced Data Pipeline (FRE-DP) is introduced to
+                                        emphasize object-concentrated foreground regions in syn-
+                                        thesis, combined with a label refinement to correct miss-          scarcity of high-quality training data, especially in dynam-
+                                        ing, extra and misaligned generations. Extensive exper-            ically changing environments [6, 8, 9]. Consequently, its
+                                        imental results demonstrate that our method significantly          robustness and generalization capabilities still fall short of
+                                        outperforms state-of-the-art approaches, and consistently          those achieved in general object detection tasks.
+                                        promotes accuracy when integrated with distinct detectors.            In order to obtain sufficient and diverse training data
+                                        The source code is available at https://github.com/                under limited cost, data augmentation has emerged as a
+                                        Sirius-Li/UAVGen.                                                  promising solution [11, 14, 53]. Early approaches construct
+                                                                                                           additional samples by applying geometric transformations
+                                                                                                           to existing images, such as flipping, rotation or simple crop-
+                                                                                                           ping and paste [15, 59]. Recently, benefiting from the gener-
+                                        1. Introduction
+                                                                                                           alization capabilities of generative models, diffusion-driven
+                                        Unmanned Aerial Vehicle (UAV) based object detection [7,           data augmentation has emerged as a new paradigm that syn-
+                                        21, 28, 30, 36, 52], which localizes and identifies targets        thesizes images from input layouts (referred to as layout-to-
+                                        from aerial perspectives, has demonstrated practical value         image), producing entirely novel variations in appearance.
+                                        across a range of applications [12, 19, 20, 41]. However, as       By textual prompt conditioning [3, 51], latent-space injec-
+                                        deep learning has become the mainstream paradigm, UAV-             tion [46], or layout-image conditioning [62], it has prone
+                                        based detection remains fundamentally constrained by the           effective in enhancing detector training under limited-data
+                                                                                                           scenarios. Nonetheless, despite their success on general ob-
+                                          Corresponding Author                                             ject detection benchmarks, such approaches have not yet
+
+
+                                                                                                       1
+achieved comparable gains in UAV-based detection.                       detection performance, achieving state-of-the-art results
+    We attribute this performance gap to three key limita-              across both general and UAV-based detectors.
+tions inherent to UAV image characteristics: 1) Low-quality
+visual layouts with small and overlapped targets. Limited             2. Related Work
+by flight altitude and fixed viewing geometry, UAV-captured
+objects often present small scales and frequent overlaps.
+                                                                      2.1. UAV-based Object Detection
+Such regions tend to produce blurred or visually entan-               Object detection in UAV aerial imagery faces severe chal-
+gled layout representations, which impair the clarity of fine-        lenges including tiny objects, complex backgrounds, and
+grained conditional signals, interfere with diffusion model           strict computational constraints. Although general-purpose
+training, and lower the fidelity of synthesized samples. 2)           detectors such as the YOLO series [24, 35, 36, 47] and
+Inefficient utilization of model capacity under highly un-            GFL [30] provide efficient foundational frameworks, they
+even spatial distribution. Objects in UAV imagery are typ-            often underperform in aerial contexts without domain-
+ically concentrated in a small fraction of the scene, leaving         specific modifications. To mitigate these issues, various
+large regions with negligible informative. Diffusion mod-             specialized detectors have been developed. CEASC [7]
+els inadvertently allocate excessive capacity to these low-           employs global context-enhanced normalization and adap-
+information regions, weakening their ability to capture fine-         tive sparse convolution for efficient small object detection.
+grained object characteristics. 3) Inconsistency between              UFPMP-Det [21] utilizes foreground packing and multi-
+synthesized images and ground-truth annotations. Due to               proxy networks to jointly optimize accuracy and speed.
+the inherent stochasticity of the diffusion process, existing         RemDet [28] adopts residual context mining to enhance the
+methods inevitably generate images deviate from the input             representation of tiny-objects features and reduce the decay
+layouts, resulting in missing generations, extra generations          of deep-layer information.
+and label misalignments. Such inconsistencies are further
+amplified in small-object-dominated UAV scenarios, intro-             2.2. Diffusion Models
+ducing label noise that impairs the training of detectors.            Diffusion models have emerged as a leading paradigm in
+    To address these challenges, we propose UAVGen, a                 generative modeling due to their stability and superior im-
+novel diffusion-driven data augmentation framework for                age synthesis capabilities [5, 18, 26, 34, 40]. Unlike ear-
+UAV-based object detection. To improve layout condi-                  lier frameworks such as Generative Adversarial Networks
+tion quality, we first design a visual prototype conditioned          (GANs) [2, 16, 23] and Variational Autoencoders (VAEs)
+diffusion model (VPC-DM). Specifically, a dual-criteria               [27, 38, 49], diffusion models generate data through a pro-
+selection mechanism extracts visually clear, semantically             gressive denoising process. They iteratively refine samples
+well-defined objects from annotated data to construct high-           from Gaussian noise to approximate the data distribution
+fidelity visual prototypes. With these prototypes, we build           [43–45]. Recent efforts focus on improving both efficiency
+layout images integrated with global and fine-grained tex-            and controllability. Latent Diffusion Models (LDMs) [40]
+tual layout semantics, delivering more robust guidance for            perform denoising in latent space, boosting computational
+image generation. Second, we develop a focal region en-               efficiency while preserving image fidelity. Extensions like
+hanced data pipeline (FRE-DP). Instead of conventional                ControlNet [57] enable structural conditioning using seg-
+full-image generation, it focuses on densely clustered small-         mentation masks and layout annotations, allowing finer
+object regions, steering both diffusion model and detector            control over outputs.
+optimization toward detection-critical areas. Finally, a label
+refinement step corrects annotations of synthesized images,           2.3. Layout-to-Image Generation
+providing more precise training data for detectors.                   Generating photorealistic images from abstract layouts has
+    Our main contributions are summarized in three-fold:              attracted increasing attention. Early layout-to-image (L2I)
+• We propose a novel framework to synthesize data for                 methods based on GANs [32] or transformers [22], condi-
+   UAV-based object detection, dubbed UAVGen. To the                  tioned on bounding boxes and labels, often suffered from
+   best of our knowledge, this work is the first data synthesis       instability and limited realism in complex scenes [32].
+   approach for UAV-based detector training.                          Diffusion-based approaches alleviate these issues by en-
+• We design a visual prototype conditioned diffusion model            hancing both fidelity and spatial alignment. LayoutDiffu-
+   as well as a focal region enhanced data pipeline, to ad-           sion [60] and LayoutDiffuse [4] incorporate layout-aware
+   dress the problems of low layout-quality, misfocused op-           attention into LDMs to better model object interactions.
+   timization and image-label inconsistency, thereby facili-          Other frameworks, including MultiDiffusion [1], BoxDiff
+   tating the UAV-based detector training.                            [54], GLIGEN [31], ReCo [55], and GeoDiffusion [3], fur-
+• Comprehensive experiments on multiple benchmarks                    ther improve layout conditioning via training-free sampling
+   demonstrate that our method consistently improves object           or architectural enhancements. On a finer level, MIGC [61]
+
+                                                                  2
+                                                         Focal Region-Enhanced Data Pipeline (FRE-DP)
+                                                   Focal Region Image Generation                                                         Label Refinement
+                                                                                                                                Layout         Missed
+                                                                       VPC-DM                                                                   Gen.
+
+
+
+                                                                                                                                                              Refined Label
+                                Cluster
+                                                                                                                                                False
+                                                                                                                                        Gap
+                                                                                              ···                                               Gen.
+
+
+       (class, bbox)                          Focal Region                                                  Merged Image                       Label
+                                                (class, bbox)                             Gen. Images                           Gen. Img      Misalign.
+
+
+
+                                                 Visual Prototype Conditioned Diffusion Model (VPC-DM)
+
+           trainable
+                                                   Global Prompt                                    Text Encoder           Diffusion
+           frozen                         An aerial image with car, bus, people,…
+
+
+          An aerial image of car                      Text Encoder
+                                                                                                  Gate                     ControlNet           Generated Image
+                                                                             MLP
+                                                                                                Attention
+             (𝑥1 , 𝑦1 , 𝑥2 , 𝑦2 )                        Fourier
+
+                                                                     Visual Prototype Layout Encoder
+
+                                                                               Visual Prototype                                   Image Encoder
+                                                    Detecting
+                                                                                    ···              people
+
+                                                                                    ···               car
+
+                                                                                    ···                                         Object Layout Fuse
+                                                   Clustering
+              Object Detection
+                                                                                    ···                bus
+                                                                                                                                                ···
+                  Dataset
+
+
+Figure 2. Architecture of Visual Prototype Conditioned Focal Region Generation. (a) Virtual Prototype Conditioned Diffusion Model
+(VPC-DM) generates images guided by layout images which is produced from selected visual prototypes. (b) Focal Region-Enhanced Data
+Pipeline (FRE-DP) synthesizes images on object-centric areas to avoid limitation of small object generation. Moreover, Label Refinement
+mitigates the misalignment between layouts and generated images.
+
+
+and InstanceDiffusion [50] introduce instance-aware con-                                      ods like TrackDiffusion [29], MagicDrive [14], and Aero-
+trol using boxes, masks, or scribbles, enabling more diverse                                  Gen [46] improve spatial consistency through multi-object
+and spatially coherent synthesis.                                                             tracking and 3D perception. Yet, occlusion, interference,
+                                                                                              and scale variation still pose obstacles in aerial scenes.
+2.4. Synthetic Data Generation
+Copy-Paste methods [10, 11, 15, 59] synthesize training
+                                                                                              3. Method
+data by randomly placing foreground objects onto back-                                        3.1. Framework Overview
+ground images, but produce noticeable artifacts along ob-
+ject boundaries. Rendering-based methods [25, 39, 42, 56]                                     We follow the typical paradigm of diffusion-driven data
+synthesize images from 3D simulators to enhance detec-                                        augmentation for object detection, conducting a framework
+tion, which suffer from domain gap between rendered and                                       specifically tailored for UAV-based detection tasks. As for
+real UAV imagery. Recent efforts turn to diffusion-based                                      the overall process, let the real-world UAV-based detection
+                                                                                                                                                N
+models to mitigate these limitations. DatasetGAN [58],                                        dataset be denoted as Dreal = {(Iireal , Lreal
+                                                                                                                                           i )}i=1 , consisting
+                                                                                                                                               real
+DatasetDM [53], and Satsynth [48] produce high-quality                                        of N image-annotation pairs. Each image Ii is associated
+                                                                                                                                    real real ni
+annotated data for object detection. However, challenges                                      with an annotation set Lreal
+                                                                                                                         i = {(bj , cj )}j=1 , which con-
+remain for small objects, image blurriness, and dense back-                                   tains ni bounding boxes brealj    with their corresponding cat-
+grounds—particularly in UAV imagery. Task-specific meth-                                      egory labels creal
+                                                                                                             j   ∈  {1, 2, ..., C}.   A diffusion model Gθ (·)
+
+
+                                                                                          3
+with parameter θ is trained on Dreal to synthesize a new im-                                                                                                                                                                                                            We further refine the candidates in the latent space to
+ages conditioned on the layout Lreal
+                                  i   and auxiliary informa-                                                                                                                                                                                                         clarify fine-grained class boundaries and reduce generation
+tion Ci , thereby forming a synthetic dataset Dsyn as Eq. (1).                                                                                                                                                                                                       confusion. Concretely as shown in Eq. (4), for each can-
+                                                                                                                                                                                                                                                                     didate region b ∈ V c , we extract the corresponding image
+                 I_i^{\text {syn}} = G_{\theta }(L_i^{\text {real}},\mathcal {C}_i), ~~\mathcal {D}^{\text {syn}}\!=\!\{(I_i^{\text {syn}}, L_i^{\text {real}})\}_{i=1}^{M}. \label {eq:generate}                                                          (1)       patch and encode it using a VAE encoder Eimg (·) to obtain a
+                                                                                                                                                                                                                                                                     latent representation. Then, the visual prototype set P c for
+Finally, Dsyn and Dreal are combined for detector training:                                                                                                                                                                                                          class c is constructed by selecting candidates whose latent
+                                                                                                                                                                                                                                                                     embeddings lie close to the class-specific centroid µc .
+                                        \phi ^* = \arg \min _{\phi } \mathcal {L}_{\text {det}}(F_{\phi }(\mathcal {D}^{\text {real}}\cup \mathcal {D}^{\text {syn}})), \label {eq:detector_train}                                                         (2)
+                                                                                                                                                                                                                                                                                                           \begin {split} \mathcal {P}^c=\{b\in \mathcal {V}^c\mid \left \| \mathcal {E}_{\text {img}}(b)-\bm {\mu }^c \right \|^2<\tau ^{\text {lat}}\}, \\ \bm {\mu }^c = \frac {1}{|\mathcal {V}^c|} \sum _{b\in \mathcal {V}^c} \mathcal {E}_{\text {img}}(b).~~~~~~~~~~~~~ \end {split} \label {eq:select_latent} 
+where Fϕ (·) denotes the desired object detector with train-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            (4)
+able parameter ϕ and Ldet is the standard detection loss.
+    However, such general paradigm encounters challenges                                                                                                                                                                                                             Multi-Source Condition Encoding. To achieve control-
+in UAV scenarios due to the previously discussed complex                                                                                                                                                                                                             lable and semantically consistent generation, we design a
+imaging conditions, including small scale, uneven spatial                                                                                                                                                                                                            Multi-Source Condition Encoding mechanism that provides
+distribution and overlapping. To address these issues, we                                                                                                                                                                                                            complementary conditioning from both visual-prototype-
+introduce an enhanced data synthetic framework, namely                                                                                                                                                                                                               enhanced layouts and textual information.
+UAVGen, which improves the fidelity and label consistency                                                                                                                                                                                                               Given a layout Lreal        as defined in Sec. 3.1, for each
+                                                                                                                                                                                                                                                                                               i
+of Dsyn , thereby facilitating the optimization of Eq. (2).                                                                                                                                                                                                          region (breal , creal
+                                                                                                                                                                                                                                                                                           ) ∈   Lreal
+                                                                                                                                                                                                                                                                               j      j           i , we sample a visual prototype
+Specifically, we first introduce a Visual Prototype Condi-                                                                                                                                                                                                           Pj from the corresponding class-specific set P c , where
+tioned Diffusion Model (VPC-DM) to produce more realis-                                                                                                                                                                                                              c = creal                                         real
+                                                                                                                                                                                                                                                                            j . Then, Pj is placed at position bj           with geo-
+tic UAV imagery. Subsequently, a Focal Region-Enhanced                                                                                                                                                                                                               metrical transformation to match the target scale, forming
+Data Pipeline (FRE-DP) is designed to further synthesize                                                                                                                                                                                                             a composite image Ijblank on a blank (i.e. zero-valued) can-
+the generated images and improve their consistency with                                                                                                                                                                                                              vas. Finally, we obtain a layout embedding vi , which is
+corresponding labels.                                                                                                                                                                                                                                                enhanced by visual prototype, by aggregating the latent rep-
+3.2. Visual Prototype Conditioned Diffusion Model                                                                                                                                                                                                                    resentations of all regions through a 3D convolutional net-
+                                                                                                                                                                                                                                                                     work Conv(·) formally expressed as Eq. (5). The module
+Dual-Criterion Visual Prototype Selection. When train-                                                                                                                                                                                                               fuses features along the prototype dimension: N features of
+ing Gθ (·) for conditioned generation, a common practice is                                                                                                                                                                                                          shape B × C × H × W are stacked to B × N × C × H × W ,
+directly cropping all object regions Lreal
+                                         i   from Dreal to serve                                                                                                                                                                                                     fused to B × 1 × C × H × W . Learnable padding handles
+as supervision. However, due to the small-scale appear-                                                                                                                                                                                                              cases with fewer than N prototypes.
+ance and dense distribution with overlap of UAV objects,
+                                                                                                                                                                                                                                                                         \bm {v}_{i}\!=\!\text {Conv} (\mathcal {E}_\text {img}(I_1^{\text {blank}}), \mathcal {E}_\text {img}(I_2^{\text {blank}}), ..., \mathcal {E}_\text {img}(I_{n_i}^{\text {blank}}) ). \label {eq:layout_embedding}  (5)
+these cropped patches are prone to suffer from noise and
+low quality, yielding unstable diffusion training. To ensure                                                                                                                                                                                                            Furthermore, to complement visual cues with class se-
+reliable supervision, we instead employ high-quality target                                                                                                                                                                                                          mantics, we construct layout-aware textual embeddings.
+regions, referred to as visual prototypes, which are selected                                                                                                                                                                                                        Specifically, we introduce two textual prompts describing
+sequentially according to two criteria.                                                                                                                                                                                                                              the overall scene and individual objects, respectively:
+    First, we retain prototypes with clear appearance and                                                                                                                                                                                                                  \begin {split} t_i^g\!&=\!\text {`}An~aerial~image~with~ \{c_1\},\{c_2 \},...,\{c_{n_i}\}.\text {'}\\ t^{c_j}\!&=\!\text {`}An~aerial~image~of~\{c_j\}.\text {'} \end {split} 
+accurate localization in the visual space. Taking advan-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                (6)
+tage of the strong generalization capability, we use a pre-
+trained detector D(·) to collect all detected regions from                                                                                                                                                                                                           As shown in Eq. (7), tgi is directly encoded by a text en-
+Dreal , and then group them by predicted class. This results                                                                                                                                                                                                         coder Etext (·) to gain the global embedding egi . To capture
+                       Kc
+in G c = {(bdet                                     det
+              i , si )}i=1 for each class c, where bi denotes                                                                                                                                                                                                        fine-grained, object-level semantics, we enrich each object
+the detected bounding box and si is its confidence score.                                                                                                                                                                                                            embedding with positional information via Fourier embed-
+Noting that the confidence score for each class c typically                                                                                                                                                                                                          dings F(·), inspired by GLIGEN [31]. Consequently, each
+follows a normal distribution N (µc , σc2 ), we select high-                                                                                                                                                                                                         object-specific text embedding is concatenated with its cor-
+confidence and well-localized candidates according to:                                                                                                                                                                                                               responding positional embedding and processed through an
+                                                                                                                                                                                                                                                                     MLP-based network, after which all ni features are aggre-
+     \begin {split} \mathcal {V}^c=\{b_i^{\text {real}}|&(b_i^{\text {det}}, s_i)\in \mathcal {G}^c,\\ &\mathrm {IoU}(b_i^{\text {real}},b_i^{\text {det}})\ge \tau ^{\text {det}}, s_i\ge \Phi ^{-1}_c(\alpha )\}, \label {eq:select_iou} \end {split}              gated by a gated attention network GA(·), resulting in a
+                                                                                                                                                                                                                                                           (3)
+                                                                                                                                                                                                                                                                     unified fine-grained layout embedding efi .
+                                                                                                                                                                                                                                                                                                                                                                                                                 \begin {split} \bm {e}_i^g\!=\!\mathcal {E}_{\text {text}}(t^g),~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\\ \bm {e}_i^f\!=\!{GA}\!\left (\left \{\mathrm {MLP}([\mathcal {E}_{\text {text}}( t^{c_j});\mathcal {F}(b_j^{\text {real}})])\right \}_{j=1}^{n_i}\right ). \end {split} \label {eq:text_condition} 
+where τ det is the IoU threshold, and Φ−1
+                                       c (α) represents the                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             (7)
+α-quantile of the confidence distribution for G c .
+
+
+                                                                                                                                                                                                                                                                 4
+Condition Injection and Training. Building upon the                                                                                                                                                                                             Finally, the generated focal-region images are merged
+standard diffusion process parameterized by the noisy latent                                                                                                                                                                                 back into the original image resolution to form a high-
+xt and timestep t, we incorporate the previously obtained                                                                                                                                                                                    information-density synthetic dataset Dsyn dense as an alter-
+multi-source conditions to enhance controllable and layout-                                                                                                                                                                                  native of the typical Dsyn . This dataset is then used to train
+consistent generation. Specifically, the visual prototype-                                                                                                                                                                                   the detector as formulated in Eq. (2).
+based layout embedding vi and the fine-grained textual                                                                                                                                                                                       Label Refinement. Despite advances by our proposed
+embedding efi are injected through a ControlNet CN (·),                                                                                                                                                                                      layout-to-image synthesis framework, discrepancies be-
+which produces a layout-aware conditional feature C i as:                                                                                                                                                                                    tween synthesized images and input layouts remain a signif-
+                                                                                                                                                                                                                                             icant challenge, especially for UAV imagery characterized
+                                                                \bm {\mathcal {C}}_i = {CN}(\bm {x}_t, t\mid \bm {v}_i, \bm {e}_i^f).                                                                                     (8)
+                                                                                                                                                                                                                                             by small-scale objects. We categorize these inconsistencies
+Denoting ϵθ as the noise prediction network of Gθ , both                                                                                                                                                                                     into three types: missed generations, false generations, and
+egi and C i jointly guide the denoising process by ϵθ . This                                                                                                                                                                                 label misalignments. To mitigate these issues, we propose a
+enables the generative process to maintain the overall scene                                                                                                                                                                                 post-processing pipeline with label refinement.
+semantics as well as preserving fine-grained object layouts.                                                                                                                                                                                    Given a synthesized sample (I syn , Lreal ) ∈ Dsyn dense ob-
+    To further enhance the fidelity of target objects, we em-                                                                                                                                                                                tained above (for simplicity, the subscript ‘dense ’ is omitted),
+ploy a foreground-aware reweighted loss that emphasizes                                                                                                                                                                                      we apply a pretrained detector D(·) on I syn , obtaining pre-
+supervision on object regions:                                                                                                                                                                                                               dicted results:
+
+   \mathcal {L}_{\text {layout}}\!=\!\bm {w} \odot \mathbb {E}_{\bm {x}_0, t, \epsilon \sim \mathcal {N}(\bm {0}, \bm {1})} \left [ \| \epsilon \!-\!\epsilon _\theta (\bm {x}_t, t | \bm {e}_i^g, \mathcal {C}_i) \|^2 \right ],  (9)                                                                     L^{\text {det}}=D(I^{\text {syn}})=\{(b_j^{\text {det}},c_j^{\text {det}})\}_{j=1}^{N}. \label {eq:label_detect}                                                                                                                                                                                           (12)
+where w is a spatial weighting map derived from Lreal
+                                                 i .                                                                                                                                                                                         We then perform IoU-based matching with threshold τ ref
+Pixels within object regions are assigned a higher weight
+                                                                                                                                                                                                                                             between predicted boxes and real boxes, resulting in:
+(i.e. > 1), while background regions retain a unit weight.
+3.3. Focal Region Enhanced Data Pipeline.                                                                                                                                                                                                                       \mathcal {M}=\{(b_i^{\text {real}}, b_j^{\text {det}})\mid \mathrm {IoU}(b_i^{\text {real}}, b_j^{\text {det}})\ge \tau ^{\text {ref}}\}. \label {eq:pairs}                                                                                                                                                                                           (13)
+Region-based Data Synthesis. UAV-based images typi-                                                                                                                                                                                              First, missed generations refer to regions where the dif-
+cally exhibit small-object clustering, with the majority of                                                                                                                                                                                  fusion model fails to generate the corresponding object, de-
+image regions containing few or even no target instances.                                                                                                                                                                                    noted as Lmiss . To discard missing instances from labels and
+Such sparsely populated images may both limit the effec-                                                                                                                                                                                     filter out low-quality ones, we preserve the labels aligned
+tiveness of diffusion-based generation and reduce the train-                                                                                                                                                                                 with detection results Ldet and discard low-quality ones with
+ing efficiency of object detection. To address this issue, we                                                                                                                                                                                threshold α on corresponding detection confidence scores.
+concentrate on object-rich areas, termed focal regions, to                                                                                                                                                                                   The refined label set is updated as Eq. (14).
+enhance both data synthesis and detector training.
+   Given a layout Lreal
+                     i  as defined in Sec. 3.1, we first com-                                                                                                                                                                                      \begin {split} L^{\text {miss}}=L^{\text {real}} \setminus \{(b_i^{\text {real}},c_i^{\text {real}})\mid (b_i^{\text {real}}, b_j^{\text {det}})\in \mathcal {M}\}, ~~\\ L^{\text {ref}} = \{(b_i^{\text {real}}, c_i^{\text {real}}) \in L^{\text {real}} \setminus L^{\text {miss}} \mid s_j\ge \Phi _{c_j}^{-1}(\alpha ) \} \end {split} \label {eq:refine1} 
+pute the geometric center of each breal
+                                      j , denoted as pj . A                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           (14)
+K-means clustering is then applied to the set of centroids
+{pj }nj=1
+       i
+          to obtain K cluster centers {mk }Kk=1 such that:
+                                                                                                                                                                                                                                                Second, false generations represent extra generated ob-
+                                              \bm {m}_k=\arg \min _{\bm {m}}\sum _{\bm {p}_j\in \mathcal {S}_k}\left \|\bm {p}_j-\bm {m}\right \|^2,                                                                 (10)                    jects, denoted as Lfalse . Thus, we apply a confidence filter
+                                                                                                                                                                                                                                             per-class and update the refined set as Eq. (15).
+
+where Sk is the set of centroids assigned to cluster k.                                                                                                                                                                                                       \begin {split} L^{\text {false}}= L^{\text {det}} \setminus \{(b_j^{\text {det}},c_j)\mid (b_i^{\text {real}}, b_j^{\text {det}})\in \mathcal {M}\},~~~ \\ L^{\text {ref}}\leftarrow L^{\text {ref}}\cup \{(b_j^{\text {det}},c_j^{\text {det}})\in L^{\text {false}} \!\mid \! s_j\ge \Phi _{c_j}^{-1}(\beta )\}. \end {split} \label {eq:refine2} 
+   Next, for each mk , the corresponding focal region Bk is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           (15)
+determined by solving an overlap maximization problem:
+                                                                                                                                                                                                                                                Third, for label misalignments, we focus on mitigat-
+                     \mathcal {B}_k = \arg \max _{\mathcal {B}\in \Omega (\bm {m}_k)}\sum _{j=1}^{n_i}\mathbb {I}\left [b_j^{\text {real}}\cap \mathcal {B}=b_j^{\text {real}}\right ],                              (11)                    ing label discrepancies by refining each (bref    ref
+                                                                                                                                                                                                                                                                                          j , cj ) ∈ L
+                                                                                                                                                                                                                                                                                                       ref
+
+                                                                                                                                                                                                                                             as Eq. (16) with γ controlling reliance on predictions.
+where Ω(mk ) is the set of candidate regions with identical
+size containing mk .                                                                                                                                                                                                                                      (b_j^{\text {ref}}, c_j^{\text {ref}})\leftarrow \begin {cases} (b_j^{\text {det}}, c_j^{\text {det}}) & \text {if } s_j > \Phi _{c_j}^{-1}(\gamma ) \\ (b_j^{\text {ref}}, c_j^{\text {ref}}) & \text {otherwise} \end {cases}. \label {eq:refine3}                                                                                                        (16)
+   The selected object-dense regions are then cropped
+to construct a high-information-density dataset Dreal dense ,
+which serves as a refined substitute for Dreal and is subse-                                                                                                                                                                                    Ultimately, the refined dataset Dref = (I syn , Lref ) is em-
+quently used as the training and generation target for our                                                                                                                                                                                   ployed to construct the training set for object detector. α, β,
+proposed VPC-DM (i.e. Sec. 3.2).                                                                                                                                                                                                             and γ are set according to the accuracy of detector D(·).
+
+
+                                                                                                                                                                                                                                         5
+Table 1. Comparison of FID scores and Average Precision (%) of UAV-based detector trained with augmented data produced by different
+methods on VisDrone and UAVDT. “Real only” means the detector is trained only on real data. The best results are highlighted in bold.
+
+                                                                                                         Average Precision↑
+                           Dataset            Method                                FID↓
+                                                                                            mAP      AP50     AP75     APs    APm     APl
+                                              Real only                                -    24.5      42.1      24.5   15.4   36.1    37.9
+                                              CopyPaste [11]                           -    23.6      41.0      23.5   14.7   34.6    40.2
+                        VisDrone [9]          GLIGEN [31]                           72.68   24.8      43.0      24.6   15.6   36.3    39.0
+                                              Geodiffusion [3]                      57.96   24.7      42.9      24.7   15.4   36.1    39.1
+                                              AeroGen [46]                          48.04   24.9      43.3      24.5   15.6   36.3    43.3
+                                              UAVGen (Ours)                         34.34   25.9      44.8      26.0   16.7   37.5    43.7
+                                              Real only                                -    14.5      26.1      14.7   10.3   24.1    11.8
+                                              Geodiffusion [3]                      47.81   14.0      28.4      12.1   10.3   24.2    12.2
+                        UAVDT [8]             AeroGen [46]                          31.99   15.0      28.3      14.5   10.7   25.1    12.6
+                                              UAVGen (Ours)                         29.73   16.6      30.9      16.1   11.7   27.8    14.8
+
+
+                                  pedestrian                             w/o syn.               small objects with extreme scale variations, dense targets,
+                                    1        23.1                        w syn.
+                        22.5                                                                    frequent occlusions, and dynamic scenes.
+                motor             0.9 22.1
+                                                                 people
+                                                                  13.6                              We adopt Fréchet Inception Distance (FID) [17] and Av-
+                           21.1   0.8                                                           erage Precision (AP) [13] as our evaluation metrics, where
+                                                    11.8
+                                                                                                FID measures image generation quality and AP assesses ob-
+                                  0.7
+       bus    40.5                                                           bicycle            ject detection accuracy. For AP, we evaluate mAP, AP50 ,
+        41                                                                   9.9
+                                  0.6                      8.2                                  AP75 , APs , APm and APl , following the common size divi-
+                                  0.5
+                                                                                                sion criteria of MS COCO benckmark [33].
+                                                                                                Implementation Details. Our diffusion-driven data syn-
+                     9.9
+   awning-                                                         56.1                         thesis method is built on the FLUX model, trained with a
+                                                                             car
+   tricycle                                                                 56.9                learning rate of 1e-5 for 60K iterations, batch size 8, on
+         11.6
+                           17.2
+                                                                                                one NVIDIA A800 GPU. Training and generation are per-
+                                     25.2
+                                                       33.7                                     formed at 512×512 resolution. The diffusion model, text
+              tricycle 18.7                                      van                            encoder, and VAE encoder are initialized from pretrained
+                                                           35.2
+                                            27.2
+                                                                                                FLUX weights and frozen, with remaining parameters fine-
+                                    truck                                                       tuned. We adopt Faster R-CNN [37] as the base detector for
+                                                                                                visual prototype selection and label refinement. For fidelity
+Figure 3. Comparison of mAP across different categories on Vis-
+Drone. Our method (w syn.) generates 738 synthesized images,
+                                                                                                evaluation, we generate an equal number of images to real
+yields consistent performance improvements across all categories                                data for FID computation; to ensure fair comparison, only
+when compared to the non-augmented baseline (w/o syn.).                                         VPC-DM is used here, while the full method is adopted for
+                                                                                                trainability evaluation. On VisDrone, we generate 18,649
+                                                                                                patches and merge into 738 full images; on UAVDT, we
+4. Experimental Results and Analysis                                                            generate 29,403 patches and merge into 9,802 full images.
+                                                                                                All compared methods follow standard practice, generat-
+4.1. Experimental Settings                                                                      ing datasets matching the training set size (6,474 for Vis-
+Dataset and Evaluation Metrics.          We evaluate our                                        Drone, 24,143 for UAVDT). We also reproduce the Copy-
+proposed UAVGen on two public UAV object detection                                              Paste baseline [11], with masks inferred via DeepLabV3
+datasets. VisDrone [9] is a UAV-view benchmark with                                             ResNet101, synthesizing 7,258 images mixed with real data
+6,471 training, 548 validation, and 1,580 test images, cov-                                     for GFL detector training on VisDrone.
+ering 10 categories including pedestrians and vehicles.
+UAVDT [8] is a UAV detection and tracking benchmark,
+                                                                                                4.2. Fidelity
+comprising 24,143 training and 16,592 test images sampled                                       We evaluated fidelity of UAVGen on the VisDrone [9]
+from UAV-captured videos. Both datasets pose core chal-                                         dataset and the UAVDT [8] dataset, by comparing with the
+lenges for UAV-based object detection, including abundant                                       latest approaches including GLIGEN [31], Geodiffusion [3]
+
+
+                                                                                            6
+                Layout                    GT                   Geodiffusion               AeroGen                    Ours
+
+
+
+
+Figure 4. Comparison of generated images on VisDrone. Our method exhibits superior layout-image consistency and enhanced visual
+fidelity of generated small-scale objects. The yellow dashed boxes denote the regions where the generated targets are inconsistent with
+the inputs, as well as blurry low-quality targets. For the generation of small pedestrian targets(line 1), our method achieves significantly
+higher clarity than the comparative methods. Furthermore, in scenarios with dense small targets(line 2, 3), our method exhibits superior
+consistency between objects and layout.
+
+
+Table 2. Comparison of Average Precisions (%) achieved by dif-           purpose model. We trained GFL-ResNet50 for 12 epochs.
+ferent methods in enhancing the state-of-the-art UAV-based ob-           As shown in Table 1, on VisDrone benchmark, UAVGen
+ject detection model RemDet-X on VisDrone. The best results are          achieves state-of-the-art performance with only 738 aug-
+highlighted in bold.
+                                                                         mented images, yielding 1.4% improvement in mAP over
+                                                                         baseline methods. UAVGen achieves 1.3% improvement in
+       Method                mAP↑       AP50 ↑     AP75 ↑                APs , while the remaining methods show no improvement in
+       Real only               29.8       48.1       30.8                small object detection. Furthermore, our approach attains
+                                                                         superior mAP across all categories on VisDrone bench-
+       GLIGEN [31]             29.4       47.7       30.2
+                                                                         mark, with mAP of several categories shown in Fig. 3. On
+       Geodiffusion [3]        29.4       47.8       30.2
+                                                                         UAVDT benckmark, UAVGen yields 2.1% improvement in
+       AeroGen [46]            28.8       46.9       29.6
+                                                                         mAP and 4.8% improvement in AP50 . Compared to Geod-
+       UAVGen (Ours)           30.2       48.7       31.1
+                                                                         iffusion [3], our method achieves measurable gains in small-
+                                                                         target detection precision, with 1.5% improvement on APs .
+                                                                         SOTA Detector Enhancement. Beyond conventional de-
+and AeroGEN [46]. As represented in Table 1, UAVGen
+                                                                         tection models, we conducted experiment on RemDet [28],
+substantially outperforms the compared methods, reducing
+                                                                         the state-of-the-art detector based on YOLO for the Vis-
+FID of UAV-based images generation by 13.7 and 2.3 on
+                                                                         Drone dataset. RemDet was trained using default configura-
+VisDrone and UAVDT, respectively. This indicates that by
+                                                                         tions. As shown in Table 2, UAVGen delivers comprehen-
+leveraging high-quality visual prototypes and fine-grained
+                                                                         sive performance gains in mAP when applied to RemDet.
+layout semantics, UAVGen effectively mitigates the chal-
+                                                                         Notably, comparative methods exhibit detrimental effects
+lenges posed by small, overlapped objects in UAV imagery,
+                                                                         on SOTA detector. The experiment demonstrates the effi-
+leading to significantly improved generation quality.
+                                                                         cacy of UAVGen for UAV-based object detection.
+   We further visualized the synthetic results, as shown
+in Fig.4. UAVGen demonstrates strong consistency with
+the input layouts, particularly in challenging scenarios in-             4.4. Ablation Study
+volving small and densely clustered objects. Our focal-                  On VPC-DM. To validate the effectiveness of the data gen-
+region generation strategy effectively improves the gener-               erated by VPC-DM, we conducted ablation experiments on
+ation quality of small objects, producing them with notice-              Visual Prototypes and Layout Embeddings. As shown in in
+ably higher fidelity compared to existing methods.                       Table 3, when both components are employed, the detec-
+                                                                         tor’s performance improves from 24.5% to 25.2%. Notably,
+4.3. Trainability                                                        the generated images are detrimental to detector training
+General Detector Enhancement. For UAV-based object                       when neither component is used, while the beneficial im-
+detection, we adopt GFL [30] as the representative general-              pact of the generated data on detector gradually strengthens
+
+
+                                                                     7
+Table 3. Ablation study on proposed methods in generation
+pipeline. ”Gen.” suggests train detector with generated images,
+“VP” suggests Visual Prototype, ”LE” suggests Layout Embed-
+dings, ”FR” suggests Focal Region Generation, ”LR” suggests La-
+bel Refinement.
+
+         VPC-DM             FRE-DP
+                                           mAP↑       AP50 ↑
+     Gen.     VP     LE     FR     LR
+                                            24.5       42.1
+                                                                                     (a)                           (b)
+      !                                     23.8       42.1
+      !       !                             24.1       42.4
+      !       !       !                     25.2       43.8
+      !       !       !     !               25.5       44.5
+      !       !       !            !        25.5       44.2
+      !       !       !     !      !        25.9       44.8
+
+   Table 4. Ablation study on resolution scale of focal region.
+
+                                                                                     (c)                           (d)
+            FR Res.       mAP↑     AP50 ↑     AP75 ↑
+             1024         25.3      43.9       25.3                   Figure 5. Impact of various scale of generated images on object
+              512         25.6      44.7       25.4                   detection model. With reduced images, our method achieves su-
+                                                                      perior performance.
+              256         25.9      44.8       26.0
+
+                                                                      to enhanced detection performance. When using the small-
+as the two components are incorporated incrementally.                 est resolution of 256, the detector achieves the best results,
+On FRE-DP. We conducted ablation study on the Focal Re-               with mAP 25.9%. This indicates that lower region resolu-
+gion Generation Strategy and Label Refinement, with re-               tions can more effectively enhance the quality of small ob-
+sults summarized in Table 3. Specifically, based on VPC-              ject images and contribute to superior model performance.
+DM, FRE-DP improves the baseline mAP from 25.2% to
+25.9%, indicating the effectiveness of enhancing detection            5. Conclusion
+performance. Moreover, both VPC-DM and FRE-DP en-
+hance the quality of the generated images, improving the              In this paper, we introduce UAVGen, a diffusion-driven
+performance of detector (each brings +0.7%). When both                data augmentation framework for UAV-based object detec-
+applied concurrently, detector achieves peak mAP 25.9%.               tion: we construct high-quality layout conditions for image
+On Synthesized Data Scale. To validate the effectiveness              generation via our Visual Prototype Conditioned Diffusion
+of synthetic images generated by UAVGen, we trained GFL               Model (VPC-DM), focus synthesis on focal regions, and
+using randomly sampled sets of 100, 300, 500, and 738                 correct misalignments through our Focal Region Enhanced
+(all) synthesized images. As shown in Fig.5, the detector             Data Pipeline (FRE-DP), fully exploiting generative poten-
+with 100 additional training images achieved performance              tial and enhancing synthesized data consistency. Extensive
+comparable to AeroGen, which utilizes 6,474 (all) images.             experiments on diverse datasets demonstrate the effective-
+The performance of detector exhibits consistent improve-              ness of our method, which achieves superior image genera-
+ment as the number of synthetic training images increases,            tion fidelity and significantly improves UAV-based detector
+confirming the effectiveness of our method. Furthermore,              performance. While tailored for dense small-object detec-
+our method achieves superior enhancement with fewer syn-              tion in UAV scenes, our general-purpose fidelity enhance-
+thesized images, demonstrating the efficiency of FRE-DP.              ment and label–image alignment modules extend naturally
+On Region Scale. We also performed an ablation study on               to general object detection, and FRE-DP’s small-object op-
+resolution within the Focal Region Generation, as summa-              timization brings notable benefits to far-distant surveillance
+rized in Table 4. We evaluated effect of focal region at dif-         and remote sensing scenarios, with validation planned for
+ferent resolutions: 1024, 512, and 256. The results demon-            future work. Addressing appearance and scale variations
+strate a clear trend: as the region resolution decreases, the         from viewpoint and altitude changes in real-world UAV sce-
+quality of the generated object regions improves, leading             narios remains a promising avenue for further research.
+
+
+                                                                  8
+Acknowledgments                                                          [11] Debidatta Dwibedi, Ishan Misra, and Martial Hebert. Cut,
+                                                                              paste and learn: Surprisingly easy synthesis for instance de-
+This work was partly supported by the New Gen-                                tection. In Proceedings of the IEEE/CVF International Con-
+eration Artificial Intelligence-National Science and                          ference on Computer Vision, pages 1301–1310, 2017. 1, 3,
+Technology Major Project (2025ZD0124000), the Bei-                            6
+jing Natural Science Foundation (No.     4242044 and                     [12] Milan Erdelj, Enrico Natalizio, Kaushik R Chowdhury, and
+No. L259044), the CCF Baidu Open Fund, and the                                Ian F Akyildiz. Help from the sky: Leveraging uavs for dis-
+Fundamental Research Funds for the Central Universities.                      aster management. IEEE Pervasive Computing, 16(1):24–
+                                                                              32, 2017. 1
+                                                                         [13] Mark Everingham, Luc Van Gool, Christopher KI Williams,
+References                                                                    John Winn, and Andrew Zisserman. The pascal visual object
+                                                                              classes (voc) challenge. International Journal of Computer
+ [1] Omer Bar-Tal, Lior Yariv, Yaron Lipman, and Tali Dekel.
+                                                                              Vision, 88(2):303–338, 2010. 6
+     Multidiffusion: Fusing diffusion paths for controlled image
+                                                                         [14] Ruiyuan Gao, Kai Chen, Enze Xie, Lanqing HONG, Zhen-
+     generation. In Proceedings of the International Conference
+                                                                              guo Li, Dit-Yan Yeung, and Qiang Xu. Magicdrive: Street
+     on Machine Learning, pages 1737–1752, 2023. 2
+                                                                              view generation with diverse 3d geometry control. In Pro-
+ [2] Andrew Brock, Jeff Donahue, and Karen Simonyan. Large                    ceedings of the International Conference on Learning Rep-
+     scale gan training for high fidelity natural image synthesis.            resentations, pages 904–923, 2024. 1, 3
+     In Proceedings of the International Conference on Learning
+                                                                         [15] Golnaz Ghiasi, Yin Cui, Aravind Srinivas, Rui Qian, Tsung-
+     Representations, pages 9256–9291, 2018. 2
+                                                                              Yi Lin, Ekin D Cubuk, Quoc V Le, and Barret Zoph. Simple
+ [3] Kai Chen, Enze Xie, Zhe Chen, Yibo Wang, Lanqing Hong,                   copy-paste is a strong data augmentation method for instance
+     Zhenguo Li, and Dit-Yan Yeung. Geodiffusion: Text-                       segmentation. In Proceedings of the IEEE/CVF Conference
+     prompted geometric control for object detection data gen-                on Computer Vision and Pattern Recognition, pages 2918–
+     eration. In Proceedings of the International Conference on               2928, 2021. 1, 3
+     Learning Representations, pages 846–868, 2024. 1, 2, 6, 7
+                                                                         [16] Ian J Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing
+ [4] Jiaxin Cheng, Xiao Liang, Xingjian Shi, Tong He, Tianjun                 Xu, David Warde-Farley, Sherjil Ozair, Aaron Courville, and
+     Xiao, and Mu Li. Layoutdiffuse: Adapting foundational dif-               Yoshua Bengio. Generative adversarial nets. In Advances in
+     fusion models for layout-to-image generation. arXiv preprint             Neural Information Processing Systems, pages 2672–2680,
+     arXiv:2302.08908, 2023. 2                                                2014. 2
+ [5] Prafulla Dhariwal and Alexander Nichol. Diffusion models            [17] Martin Heusel, Hubert Ramsauer, Thomas Unterthiner,
+     beat gans on image synthesis. In Advances in Neural Infor-               Bernhard Nessler, and Sepp Hochreiter. Gans trained by a
+     mation Processing Systems, pages 4643–4651, 2025. 2                      two time-scale update rule converge to a local nash equilib-
+ [6] Tamara Regina Dieter, Andreas Weinmann, Stefan Jäger, and               rium. In Advances in Neural Information Processing Sys-
+     Eva Brucherseifer. Quantifying the simulation–reality gap                tems, page 6629–6640, 2017. 6
+     for deep learning-based drone detection. Electronics, 12(10):       [18] Jonathan Ho, Ajay Jain, and Pieter Abbeel. Denoising dif-
+     2197, 2023. 1                                                            fusion probabilistic models. In Advances in Neural Informa-
+ [7] Bowei Du, Yecheng Huang, Jiaxin Chen, and Di Huang.                      tion Processing Systems, pages 6840–6851, 2020. 2
+     Adaptive sparse convolutional networks with global context          [19] Eija Honkavaara, Heikki Saari, Jere Kaivosoja, Ilkka
+     enhancement for faster object detection on drone images. In              Pölönen, Teemu Hakala, Paula Litkey, Jussi Mäkynen, and
+     Proceedings of the IEEE/CVF Conference on Computer Vi-                   Liisa Pesonen. Processing and assessment of spectrometric,
+     sion and Pattern Recognition, pages 13435–13444, 2023. 1,                stereoscopic imagery collected using a lightweight uav spec-
+     2                                                                        tral camera for precision agriculture. Remote Sensing, 5(10):
+ [8] Dawei Du, Yuankai Qi, Hongyang Yu, Yifan Yang, Kaiwen                    5006–5039, 2013. 1
+     Duan, Guorong Li, Weigang Zhang, Qingming Huang, and                [20] Hailong Huang, Andrey V Savkin, and Chao Huang. Decen-
+     Qi Tian. The unmanned aerial vehicle benchmark: Object                   tralized autonomous navigation of a uav network for road
+     detection and tracking. In Proceedings of the European Con-              traffic monitoring. IEEE Transactions on Aerospace and
+     ference on Computer Vision, pages 370–386, 2018. 1, 6, 2                 Electronic Systems, 57(4):2558–2564, 2021. 1
+ [9] Dawei Du, Pengfei Zhu, Longyin Wen, Xiao Bian, Haibin               [21] Yecheng Huang, Jiaxin Chen, and Di Huang. Ufpmp-det:
+     Lin, Qinghua Hu, Tao Peng, Jiayu Zheng, Xinyao Wang, Yue                 Toward accurate and efficient object detection on drone im-
+     Zhang, et al. Visdrone-det2019: The vision meets drone ob-               agery. In Proceedings of the AAAI conference on Artificial
+     ject detection in image challenge results. In Proceedings of             Intelligence, pages 1026–1033, 2022. 1, 2
+     the IEEE/CVF International Conference on Computer Vision            [22] Manuel Jahn, Robin Rombach, and Björn Ommer. High-
+     Workshops, pages 213–226, 2019. 1, 6, 2                                  resolution complex scene synthesis with transformers. In
+[10] Nikita Dvornik, Julien Mairal, and Cordelia Schmid. Mod-                 Proceedings of the IEEE/CVF International Conference on
+     eling visual context is key to augmenting object detection               Computer Vision Workshops, pages 7054–7065, 2021. 2
+     datasets. In Proceedings of the European Conference on              [23] Tero Karras, Samuli Laine, and Timo Aila. A style-based
+     Computer Vision, pages 364–380, 2018. 3                                  generator architecture for generative adversarial networks.
+
+
+                                                                     9
+     In Proceedings of the IEEE/CVF Conference on Computer                [37] Shaoqing Ren, Kaiming He, Ross Girshick, and Jian Sun.
+     Vision and Pattern Recognition, pages 4401–4410, 2019. 2                  Faster r-cnn: Towards real-time object detection with region
+[24] Rahima Khanam and Muhammad Hussain. Yolov11: An                           proposal networks. IEEE Transactions on Pattern Analysis
+     overview of the key architectural enhancements. arXiv                     and Machine Intelligence, 39(6):1137–1149, 2016. 6, 1
+     preprint arXiv:2410.17725, 2024. 2                                   [38] Danilo Jimenez Rezende, Shakir Mohamed, and Daan Wier-
+[25] Sahil Khose, Anisha Pal, Aayushi Agarwal, Deepanshi, Judy                 stra. Stochastic backpropagation and approximate inference
+     Hoffman, and Prithvijit Chattopadhyay. Skyscenes: A syn-                  in deep generative models. In Proceedings of the Interna-
+     thetic dataset for aerial scene understanding. In Proceedings             tional Conference on Machine Learning, pages 1278–1286,
+     of the European Conference on Computer Vision, pages 19–                  2014. 2
+     35, 2024. 3                                                          [39] Giulia Rizzoli, Francesco Barbato, Matteo Caligiuri, and
+[26] Diederik Kingma, Tim Salimans, Ben Poole, and Jonathan                    Pietro Zanuttigh. Syndrone-multi-modal uav dataset for ur-
+     Ho. Variational diffusion models. In Advances in Neural                   ban scenarios. In Proceedings of the IEEE/CVF Interna-
+     Information Processing Systems, pages 21696–21707, 2021.                  tional Conference on Computer Vision, pages 2210–2220,
+     2                                                                         2023. 3
+[27] Diederik P Kingma and Max Welling. Auto-encoding varia-              [40] Robin Rombach, Andreas Blattmann, Dominik Lorenz,
+     tional bayes. arXiv preprint arXiv:1312.6114, 2013. 2                     Patrick Esser, and Björn Ommer. High-resolution image
+[28] Chen Li, Rui Zhao, Zeyu Wang, Huiying Xu, and Xinzhong                    synthesis with latent diffusion models. In Proceedings of
+     Zhu. Remdet: Rethinking efficient model design for uav ob-                the IEEE/CVF Conference on Computer Vision and Pattern
+     ject detection. In Proceedings of the AAAI Conference on                  Recognition, pages 10684–10695, 2022. 2
+     Artificial Intelligence, pages 4643–4651, 2025. 1, 2, 7              [41] Francisco Rovira-Más, Qin Zhang, and John F Reid. Stereo
+[29] Pengxiang Li, Kai Chen, Zhili Liu, Ruiyuan Gao, Lanqing                   vision three-dimensional terrain maps for precision agricul-
+     Hong, Dit-Yan Yeung, Huchuan Lu, and Xu Jia. Trackdif-                    ture. Computers and Electronics in Agriculture, 60(2):133–
+     fusion: Tracklet-conditioned video generation via diffusion               143, 2008. 1
+     models. In Proceedings of the IEEE/CVF Winter Confer-                [42] Yi-Ting Shen, Hyungtae Lee, Heesung Kwon, and Shu-
+     ence on Applications of Computer Vision, pages 3539–3548,                 vra S Bhattacharyya. Progressive transformation learning
+     2025. 3                                                                   for leveraging virtual images in training. In Proceedings of
+[30] Xiang Li, Wenhai Wang, Lijun Wu, Shuo Chen, Xiaolin Hu,                   the IEEE/CVF Conference on Computer Vision and Pattern
+     Jun Li, Jinhui Tang, and Jian Yang. Generalized focal loss:               Recognition, pages 835–844, 2023. 3
+     Learning qualified and distributed bounding boxes for dense
+                                                                          [43] Jascha Sohl-Dickstein, Eric Weiss, Niru Maheswaranathan,
+     object detection. In Advances in Neural Information Pro-
+                                                                               and Surya Ganguli. Deep unsupervised learning using
+     cessing Systems, pages 21002–21012, 2020. 1, 2, 7
+                                                                               nonequilibrium thermodynamics. In Proceedings of the In-
+[31] Yuheng Li, Haotian Liu, Qingyang Wu, Fangzhou Mu, Jian-
+                                                                               ternational Conference on Machine Learning, pages 2256–
+     wei Yang, Jianfeng Gao, Chunyuan Li, and Yong Jae Lee.
+                                                                               2265, 2015. 2
+     Gligen: Open-set grounded text-to-image generation. In Pro-
+                                                                          [44] Jiaming Song, Chenlin Meng, and Stefano Ermon. Denois-
+     ceedings of the IEEE/CVF Conference on Computer Vision
+                                                                               ing diffusion implicit models. In Proceedings of the In-
+     and Pattern Recognition, pages 22511–22521, 2023. 2, 4, 6,
+                                                                               ternational Conference on Learning Representations, pages
+     7
+                                                                               14205–14224, 2021.
+[32] Zejian Li, Jingyu Wu, Immanuel Koh, Yongchuan Tang, and
+     Lingyun Sun. Image synthesis from layout with locality-              [45] Yang Song and Stefano Ermon. Improved techniques for
+     aware mask adaption. In Proceedings of the IEEE/CVF In-                   training score-based generative models. In Advances in Neu-
+     ternational Conference on Computer Vision, pages 13819–                   ral Information Processing Systems, pages 12438–12448,
+     13828, 2021. 2                                                            2020. 2
+[33] Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays,             [46] Datao Tang, Xiangyong Cao, Xuan Wu, Jialin Li, Jing Yao,
+     Pietro Perona, Deva Ramanan, Piotr Dollár, and C Lawrence                Xueru Bai, Dongsheng Jiang, Yin Li, and Deyu Meng.
+     Zitnick. Microsoft coco: Common objects in context. In                    Aerogen: Enhancing remote sensing object detection with
+     Proceedings of the European Conference on Computer Vi-                    diffusion-driven data generation. In Proceedings of the
+     sion, pages 740–755, 2014. 6                                              IEEE/CVF Conference on Computer Vision and Pattern
+[34] Alexander Quinn Nichol and Prafulla Dhariwal. Improved                    Recognition, pages 3614–3624, 2025. 1, 3, 6, 7
+     denoising diffusion probabilistic models. In Proceedings of          [47] Yunjie Tian, Qixiang Ye, and David Doermann. Yolov12:
+     the International Conference on Machine Learning, pages                   Attention-centric real-time object detectors. arXiv preprint
+     8162–8171, 2021. 2                                                        arXiv:2502.12524, 2025. 2
+[35] Joseph Redmon and Ali Farhadi. Yolov3: An incremental                [48] Aysim Toker, Marvin Eisenberger, Daniel Cremers, and
+     improvement. arXiv preprint arXiv:1804.02767, 2018. 2, 1                  Laura Leal-Taixé. Satsynth: Augmenting image-mask pairs
+[36] Joseph Redmon, Santosh Divvala, Ross Girshick, and Ali                    through diffusion models for aerial semantic segmentation.
+     Farhadi. You only look once: Unified, real-time object detec-             In Proceedings of the IEEE/CVF Conference on Computer
+     tion. In Proceedings of the IEEE/CVF Conference on Com-                   Vision and Pattern Recognition, pages 27695–27705, 2024.
+     puter Vision and Pattern Recognition, pages 779–788, 2016.                3
+     1, 2                                                                 [49] Arash Vahdat and Jan Kautz. Nvae: A deep hierarchical
+
+
+                                                                     10
+     variational autoencoder. In Advances in Neural Information                sion model for layout-to-image generation. In Proceedings
+     Processing Systems, pages 19667–19679, 2020. 2                            of the IEEE/CVF Conference on Computer Vision and Pat-
+[50] Xudong Wang, Trevor Darrell, Sai Saketh Rambhatla, Ro-                    tern Recognition, pages 22490–22499, 2023. 2
+     hit Girdhar, and Ishan Misra. Instancediffusion: Instance-           [61] Dewei Zhou, You Li, Fan Ma, Xiaoting Zhang, and Yi Yang.
+     level control for image generation. In Proceedings of the                 Migc: Multi-instance generation controller for text-to-image
+     IEEE/CVF Conference on Computer Vision and Pattern                        synthesis. In Proceedings of the IEEE/CVF Conference
+     Recognition, pages 6232–6242, 2024. 3                                     on Computer Vision and Pattern Recognition, pages 6818–
+[51] Yibo Wang, Ruiyuan Gao, Kai Chen, Kaiqiang Zhou,                          6828, 2024. 2
+     Yingjie Cai, Lanqing Hong, Zhenguo Li, Lihui Jiang, Dit-             [62] Jingyuan Zhu, Shiyu Li, Yuxuan Andy Liu, Jian Yuan, Ping
+     Yan Yeung, Qiang Xu, et al. Detdiffusion: Synergizing gen-                Huang, Jiulong Shan, and Huimin Ma. Odgen: Domain-
+     erative and perceptive models for enhanced data generation                specific object detection data generation with diffusion mod-
+     and perception. In Proceedings of the IEEE/CVF Conference                 els. In Advances in Neural Information Processing Systems,
+     on Computer Vision and Pattern Recognition, pages 7246–                   pages 63599–63633, 2024. 1
+     7255, 2024. 1
+[52] Ke Wu, Jiaxin Chen, and Miao Wang. Domain adaptive ob-
+     ject detection for uav-based images by robust representation
+     learning and multiple pseudo-label aggregation. In Proceed-
+     ings of the ACM MM Workshops on Efficient Multimedia
+     Computing under Limited, page 59–67, 2024. 1
+[53] Weijia Wu, Yuzhong Zhao, Hao Chen, Yuchao Gu, Rui Zhao,
+     Yefei He, Hong Zhou, Mike Zheng Shou, and Chunhua
+     Shen. Datasetdm: Synthesizing data with perception anno-
+     tations using diffusion models. In Advances in Neural Infor-
+     mation Processing Systems, pages 54683–54695, 2023. 1,
+     3
+[54] Jinheng Xie, Yuexiang Li, Yawen Huang, Haozhe Liu, Wen-
+     tian Zhang, Yefeng Zheng, and Mike Zheng Shou. Boxdiff:
+     Text-to-image synthesis with training-free box-constrained
+     diffusion. In Proceedings of the IEEE/CVF International
+     Conference on Computer Vision, pages 7452–7461, 2023. 2
+[55] Zhengyuan Yang, Jianfeng Wang, Zhe Gan, Linjie Li, Kevin
+     Lin, Chenfei Wu, Nan Duan, Zicheng Liu, Ce Liu, Michael
+     Zeng, et al. Reco: Region-controlled text-to-image genera-
+     tion. In Proceedings of the IEEE/CVF Conference on Com-
+     puter Vision and Pattern Recognition, pages 14246–14255,
+     2023. 2
+[56] Jinsub Yim, Hyungtae Lee, Sungmin Eum, Yi-Ting Shen,
+     Yan Zhang, Heesung Kwon, and Shuvra S Bhattacharyya.
+     Synplay: Importing real-world diversity for a synthetic hu-
+     man dataset. arXiv e-prints, pages arXiv–2408, 2024. 3
+[57] Lvmin Zhang, Anyi Rao, and Maneesh Agrawala. Adding
+     conditional control to text-to-image diffusion models. In
+     Proceedings of the IEEE/CVF International Conference on
+     Computer Vision, pages 3836–3847, 2023. 2
+[58] Yuxuan Zhang, Huan Ling, Jun Gao, Kangxue Yin, Jean-
+     Francois Lafleche, Adela Barriuso, Antonio Torralba, and
+     Sanja Fidler. Datasetgan: Efficient labeled data factory with
+     minimal human effort. In Proceedings of the IEEE/CVF
+     Conference on Computer Vision and Pattern Recognition,
+     pages 10145–10155, 2021. 3
+[59] Hanqing Zhao, Dianmo Sheng, Jianmin Bao, Dongdong
+     Chen, Dong Chen, Fang Wen, Lu Yuan, Ce Liu, Wenbo
+     Zhou, Qi Chu, et al. X-paste: Revisiting scalable copy-
+     paste for instance segmentation using clip and stablediffu-
+     sion. In Proceedings of the International Conference on Ma-
+     chine Learning, pages 42098–42109, 2023. 1, 3
+[60] Guangcong Zheng, Xianpan Zhou, Xuewei Li, Zhongang Qi,
+     Ying Shan, and Xi Li. Layoutdiffusion: Controllable diffu-
+
+
+                                                                     11
+                    Visual Prototype Conditioned Focal Region Generation
+                               for UAV-Based Object Detection
+                                               Supplementary Material
+    In this document, we additionally provide an implemen-               In terms of UAV-based object detection model, following
+tation details in Sec. A, supplementary ablation study on our         the default experimental set of Remdet [28], we trained the
+method in Sec. B, comparison of inference time in Sec. C              detector on VisDrone dataset for 300 epochs, with a learn-
+and detailed algorithm of our proposed label refinement               ing rate of 0.01, and applied data augmentation techniques
+method in Sec. D.                                                     such as mixup and Mosaic. The input image sizes were
+                                                                      set to 640×640 according to default. All experiments were
+A. More Implementation Details                                        conducted on 8 NVIDIA RTX 3080Ti GPUs.
+
+A.1. Implementation of UAVGen model                                   B. More Ablation Study
+During training process of UAVGen, we initialized the
+                                                                      B.1. Ablation on Initial Detector
+object layout fuse module in Visual Prototype layout en-
+coder and MLP, Gate Attention module in text layout en-               To validate the initial detector’s robustness under data
+coder with Kaiming Uniform, while remaining parame-                   scarcity, we conducted an ablation study on initial detec-
+ters of UAVGen were initialized with FLUX.1-dev, a pre-               tor Faster R-CNN [37] with 10%, 50%, and 100% training
+trained diffusion model. While the remained parameters                data (Table A). Note that mAP* denotes the initial detector’s
+were frozen, we finetuned the parameters of ControlNet and            performance, while mAP, AP50 , and AP75 reflect enhance-
+layout encoder (both Visual Prototype layout encoder and              ments for the GFL [30] detector. With 10% training data,
+the text layout encoder) with Adam optimizer and constant             the initial detector’s mAP* drops from 21.5% to 13.7%,
+learning rate of 1e-5 for 30k steps. The batch size is set to 8       while mAP stays at 25.6% (0.3% lower than the 100% base-
+and images are resized to 512×512. w is set to 2, when we             line). Notably, 50% data yields the highest AP50 (45.1%),
+employ the foreground-aware reweighted loss.                          slightly outperforming the baseline. These results confirm
+                                                                      our method’s strong performance and robustness under data
+A.2. Dataset Generation Statistics                                    scarcity.
+On the VisDrone [9] benchmark, we generated 18,649 im-
+                                                                      Table A. Ablation study on initial detector for full pipeline.
+age patches with VPC-DM, which were merged into 738                   “mAP*” shows initial detector mAP.
+full-resolution images. On the UAVDT [8] benchmark, our
+method generated 29,403 image patches with VPC-DM,
+                                                                               Scale     mAP*     mAP      AP50     AP75
+which were merged into 9,802 full-resolution images. For
+all compared methods, we generated 6,474 and 24,143 im-                         10%       13.7     25.6    44.4     25.7
+ages for VisDrone and UAVDT respectively, matching the                          50%       19.8     25.9    45.1     25.9
+size of each original training set.                                            100%       21.5     25.9    44.8     26.0
+
+A.3. Training process of Object Detector
+                                                                          To verify the effectiveness of the Label Refinement
+We choose GFL [30] as general object detection model and              (LR) module when paired with weak initial detectors, we
+RemDet [28] as UAV-based object detection model to eval-              conducted ablation experiments using different detector
+uate the effect of synthetic data. GFL was trained for 12             architectures, including the lightweight weak YOLOv3-
+epochs via the SGD optimizer which is configured with a               tiny [35], as well as the commonly used Faster R-CNN [37],
+momentum of 0.9 and a weight decay factor of 0.0001. We               which serves as our default detector. As specified in the
+set the batch size to 16 and set the initial learning rate to         experiment, mAP* specifically represents the mAP perfor-
+0.005, with a linear warm-up and decreased by 10 times at             mance of the initial detector, while other metrics (mAP,
+8th and 11th epoch. During inference, background bound-               AP50 , AP75 ) reflect argument for enhancing the GFL [30]
+ing boxes were filtered out using a confidence threshold of           detector. As shown in Table B, for the weaker YOLOv3-
+0.05, and NMS was applied with an IoU threshold of 0.5,               tiny, its mAP* is significantly lower (10.1%) compared
+limiting the maximum number of bounding boxes to 3000.                to the baseline Faster R-CNN (21.5%). Nonetheless, LR
+The input image sizes were set to 1333×800 on VisDrone                still delivers consistent accuracy improvements, with mAP,
+[9] and UAVDT [8]. All experiments were conducted on 8                AP50 , and AP75 all increasing by 0.2% respectively, con-
+NVIDIA RTX 3080Ti GPUs.                                               firming LR’s effectiveness even for detectors with notably
+
+
+                                                                  1
+reduced initial performance. Collectively, our method                   ditions, showing strong generalization ability across differ-
+works effectively with detectors of different accuracies,               ent UAV datasets.
+demonstrating its effectiveness and practical application
+value.                                                                          Table D. Ablation study on cross-dataset enhancement.
+
+Table B. Ablation study on initial detector for Label Refinement.                Method                                     mAP           AP50          AP75
+“mAP*” shows initial detector mAP.
+                                                                                 Real Only (VisDrone)                        24.5          42.1          24.5
+                                                                                 w/ UAVGen (UAVDT)                           24.8          43.3          24.8
+        Detector          mAP*     mAP     AP50       AP75
+        w/o LR             -       25.5     44.5      25.6
+     YOLOv3-tiny          10.1     25.7     44.7      25.8
+                                                                        C. Inference time
+     Faster R-CNN         21.5     25.9     44.8      26.0
+                                                                        We evaluated inference time on a single NVIDIA H20 GPU.
+                                                                        UAVGen takes 8.8 seconds per image for the synthesis pro-
+B.2. Ablation on Text Prompt                                            cess, while AeroGen takes 3.1 seconds per image. We re-
+                                                                        gard such moderate computational overhead as acceptable,
+Both prompts are detailed in Section 3.2 (Multi-Source                  especially considering the significant performance improve-
+Condition Encoding): the Global Prompt is fed into the dif-             ments brought to detector training. For instance, UAVGen
+fusion model as a scene-level condition, while each Indi-               outperforms AeroGen by 1.0% on the VisDrone benchmark
+vidual Prompt is embedded and fused with its correspond-                and 1.6% on the UAVDT benchmark, while reducing the
+ing spatial position to form object-level layout conditions.            total detector training time by approximately 2 hours.
+These layout conditions are then aggregated into Layout
+Embedding, which is injected into ControlNet to guide gen-              D. Algorithm of Label Refinement
+eration. To clarify their respective contributions, we con-
+ducted an ablation study, as show in Table C, which shows               Algorithm 1 presents the detailed implementation of the La-
+that: (1) using only the global prompt yields coarse scene              bel Refinement in Focal Region-Enhanced Data Pipeline
+coherence but poor object fidelity; (2) using only individ-             introduced in the main text, aiming to address label in-
+ual prompts improves object details but lacks global con-               accuracies (missing annotations, false generations, and la-
+sistency; and (3) combining both achieves the best balance,             bel misalignments) in the dense synthetic dataset \protect \mathcal  {D}^{\text {syn\_dense}} .
+validating our design.                                                  Taking \protect \mathcal  {D}^{\text {syn\_dense}} , a pre-trained detector D(\cdot ), task-specific
+                                                                        thresholds (\tau ^{\text {ref}}, \alpha , \beta , \gamma ) as inputs, the algorithm first ob-
+             Table C. Ablation study on text prompt                     tains detector-derived pseudo-labels L^{\text {det}} for each synthetic
+                                                                        image, then performs IoU-based matching between origi-
+              tgi   tcj    mAP     AP50     AP75                        nal labels L^{\text {real}} and L^{\text {det}} to build matched pairs \protect \mathcal  {M}. Sub-
+                                                                        sequently, it handles missing generations via relaxed IoU
+              !            24.1    42.4      24.0                       threshold and confidence filtering (as in Eq. (14)), sup-
+                    !      25.1    43.6      25.2                       plements high-quality false generations from L^{\text {det}} (as in
+              !     !      25.2    43.8      25.1                       Eq. (15)), and corrects label misalignments using high-
+                                                                        confidence detector boxes (as in Eq. (16)), ultimately out-
+                                                                        putting the refined dataset \protect \mathcal  {D}^{\text {ref}} with optimized labels.
+B.3. Ablation on Cross-dataset Enhancement
+We further validated the cross-dataset generalization and
+practicality of our method through a cross-dataset augmen-
+tation experiment. Specifically, we trained our UAVGen on
+the UAVDT [8] dataset, and use the synthetic data it gener-
+ates to augment the training process of GFL [30] detector
+on the VisDrone [9] dataset. As presented in Table D, com-
+pared with training only on real VisDrone data, introduc-
+ing cross-dataset generated samples brings clear and sta-
+ble gains: mAP improves by 0.3% from 24.5% to 24.8%,
+and AP50 rises by 1.2% from 42.1% to 43.3%. Such im-
+provements confirm that our method can effectively boost
+detection performance under low-data or domain-shift con-
+
+
+                                                                    2
+ Algorithm 1: Label Refinement.
+  Input: Synthesized dataset Dsyn dense , pre-trianed detector D(·), thresholds τ ref , α, β, γ
+  Output: Synthesized dataset Dref with refined labels
+    ref
+1 D     ← {} # Initialize the refined dataset
+2 foreach (I
+             syn
+                 , Lreal ) ∈ Dsyn dense do
+3      # Obtain detected boxes via a pre-trained detector as Eq. (12)
+4      Ldet ← D(I syn ) # Ldet contains bounding box bdet           j , class cj , and confidence sj
+
+ 5   # Perform IoU-based matching with Eq. (13)
+ 6   Dictionary M ← {} # Maintain M as a dictionary for the convenience of usage
+ 7   foreach (breal    real
+                 i , ci ) ∈ L
+                                    real
+                                         do
+ 8       foreach (bdet
+                     j   , cdet
+                            j   , sj ) ∈  Ldet do
+ 9           if IoU(bi , bj ) ≥ τ ref then
+                       real det
+
+10                M[breal
+                        i ] ← bj
+                                     det
+                                          # Storage the matched pairs (breal det
+                                                                        i , bj )
+
+11   Lref ← {} # Start to refine the labels
+12   # Process missed generations as Eq. (14)
+13   foreach (breal    real
+                  i , ci ) ∈ L
+                               real
+                                    do
+14       if breal
+             i    ∈ M.keys()  and    sj ≥ Φ−1
+                                           cj (α) then
+15            # Retain the matched labels with high confidence scores
+16            Lref ← Lref ∪ (breal
+                              i , ci )
+                                      real
+
+
+17   # Process false generations as Eq. (15)
+18   foreach (bdet    det
+                 j , cj , sj ) ∈ L
+                                   det
+                                       do
+19
+             det
+         if bj ∈ / M.values() and sj ≥ Φ−1cj (β) then
+20            # Include the well generated regions to the synthetic dataset
+21            Lref ← Lref ∪ {(bdet
+                                j , cj )}
+
+22     # Process label misalignments as Eq. (16)
+23     foreach (bref      ref
+                     i , ci ) ∈ L
+                                  ref
+                                      do
+             det           ref
+24          bj ← M[bi ] # Get the paired detected region
+25          if sj > Φ−1 cj (γ) then
+26                # Refine the label with high-confidence detections
+27                Lref ← Lref /{(bref   ref
+                                   i , ci )}, L
+                                               ref
+                                                   ← Lref ∪ {(bdet  det
+                                                               j , cj )}
+         ref        ref      syn ref
+28     D ← D ∪ (I , L )
+              ref
+29 return D
+
+
+
+
+                                                       3
+

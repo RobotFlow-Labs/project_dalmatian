@@ -1,0 +1,21 @@
+version: "3.9"
+services:
+  dalmatian-serve:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.serve
+    image: dalmatian-serve:0.1.0
+    container_name: dalmatian-serve
+    environment:
+      - DALMATIAN_CONFIG=/app/configs/default.toml
+      - DALMATIAN_AUTOBOOT=1
+    ports:
+      - "9018:9018"
+    volumes:
+      - /mnt/artifacts-datai/exports/project_dalmatian:/app/exports:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9018/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

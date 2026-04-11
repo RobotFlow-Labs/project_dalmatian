@@ -79,3 +79,20 @@ Many datasets are shared across projects. Check before downloading.
 |------|-------|---------------|------|
 | 2026-04-10 | ANIMA Research Agent | Project scaffolded, mandatory docs created | Read paper, verify, clone repo |
 | 2026-04-10 | Codex DALMATIAN | Read paper and supplement, cloned placeholder repo, audited reproducibility, generated PRD suite/tasks/assets, implemented deterministic paper scaffold and YOLO26 manifest export | CTO review on red flags, then implement FLUX-conditioned trainer and public benchmark loop |
+| 2026-04-11 | Opus 4.6 DALMATIAN | Building full solution (no training — NIGHTHAWK holds GPUs 2-7). 5 small commits: foundation/manifest, FLUX trainer scaffold, dataset loaders + synthetic CLI, eval+export+serve, hero+ROS2+README. Training blocked until GPU free. | Phase 2 FLUX trainer real run when NIGHTHAWK done + datasets staged |
+
+## 8. Wave-10 Build Mode (2026-04-11)
+
+Scope this session: **BUILD EVERYTHING, TRAIN NOTHING.**
+
+GPUs 2-7 are running the NIGHTHAWK HiRes mega-dataset. Do not touch them. GPU 0-1
+are reserved for downstream detector smoke tests only if the user explicitly asks.
+
+Commit plan:
+1. [ ] Foundation: `anima_module.yaml`, `PIPELINE_MAP.md`, deps refresh, settings cleanup
+2. [ ] FLUX diffusion trainer scaffold (conditioning, scheduler, training loop — no run)
+3. [ ] Dataset loaders (VisDrone/UAVDT/MegaUAV) + synthetic pipeline CLI
+4. [ ] Evaluation (mAP/AP50/AP75), export stubs (ONNX/TRT), FastAPI `serve.py`, `Dockerfile.serve`
+5. [ ] Hero page (`assets/hero.html` + `hero.png`), ROS2 node stub, README hero block
+
+After each commit: `/code-review` sweeps the diff and fixes high-priority issues.

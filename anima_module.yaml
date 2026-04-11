@@ -1,0 +1,108 @@
+module:
+  codename: DALMATIAN
+  wave: 10
+  theme: WARDOG
+  name: anima_dalmatian
+  version: 0.1.0
+  tier: T2
+  defense_score: 38
+
+paper:
+  title: Visual Prototype Conditioned Focal Region Generation for UAV-Based Object Detection
+  short_name: UAVGen
+  arxiv: https://arxiv.org/abs/2604.02966
+  arxiv_id: "2604.02966"
+  github: https://github.com/Sirius-Li/UAVGen
+  published_pdf: papers/uavgen.pdf
+
+verification:
+  status: conditionally_verified_cto_review
+  public_code_available: false
+  citations: 0
+  shared_public_datasets_present: false
+  cto_review_required: true
+
+compute:
+  backends: [cuda, mlx, cpu]
+  min_vram_gb_inference: 8
+  min_vram_gb_training: 46
+  preferred_gpus: [0, 1]
+  note: NIGHTHAWK mega-dataset is running on GPUs 2-7 until mid next week
+
+datasets:
+  required:
+    - name: VisDrone
+      path: /Volumes/AIFlowDev/RobotFlowLabs/datasets/VisDrone
+      format: coco
+      status: missing
+    - name: UAVDT
+      path: /Volumes/AIFlowDev/RobotFlowLabs/datasets/UAVDT
+      format: mot
+      status: missing
+    - name: MegaUAV_1.8M
+      path: /Volumes/AIFlowDev/RobotFlowLabs/datasets/MegaUAV
+      format: yolo
+      status: unverified
+  optional:
+    - DroneVehicle
+    - SeaDronesSee
+
+weights:
+  required:
+    - name: FLUX.1-dev
+      role: diffusion_backbone
+      source: black-forest-labs/FLUX.1-dev
+      status: missing
+    - name: YOLO26m
+      role: downstream_detector_base
+      path: /Volumes/AIFlowDev/RobotFlowLabs/models/yolo26/yolo26m.pt
+      status: missing
+  optional:
+    - name: Faster R-CNN
+      role: prototype_selection_detector
+    - name: GFL-ResNet50
+      role: paper_eval_detector
+    - name: RemDet-X
+      role: paper_eval_uav_detector
+
+entrypoints:
+  cli: python -m anima_dalmatian
+  train: python -m anima_dalmatian.train --config configs/default.toml
+  generate: python -m anima_dalmatian.generate --config configs/default.toml
+  evaluate: python -m anima_dalmatian.evaluate --config configs/default.toml
+  serve: uvicorn anima_dalmatian.serve:app --host 0.0.0.0 --port 9018
+
+serve:
+  port: 9018
+  endpoints:
+    - GET /health
+    - GET /info
+    - POST /generate
+
+ros2:
+  node: anima_dalmatian_node
+  topics:
+    publish:
+      - /dalmatian/synthetic_frame
+      - /dalmatian/prototypes
+    subscribe:
+      - /camera/image_raw
+
+artifacts:
+  checkpoints: /mnt/artifacts-datai/checkpoints/project_dalmatian
+  logs: /mnt/artifacts-datai/logs/project_dalmatian
+  exports: /mnt/artifacts-datai/exports/project_dalmatian
+  tensorboard: /mnt/artifacts-datai/tensorboard/project_dalmatian
+
+huggingface:
+  repo: ilessio-aiflowlab/project_dalmatian
+  private: true
+
+build_order:
+  - PRD-01: foundation
+  - PRD-02: core-model
+  - PRD-03: inference
+  - PRD-04: evaluation
+  - PRD-05: api-docker
+  - PRD-06: ros2-integration
+  - PRD-07: production

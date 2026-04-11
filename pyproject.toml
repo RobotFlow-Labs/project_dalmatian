@@ -10,12 +10,14 @@ requires-python = ">=3.10"
 dependencies = [
     "torch>=2.0",
     "torchvision",
-    "ultralytics>=8.3",
     "numpy",
     "opencv-python-headless",
+    "pillow",
     "pydantic>=2.0",
     "pydantic-settings",
     "pyyaml",
+    "tqdm",
+    "safetensors",
     "tomli; python_version < '3.11'",
 ]
 
@@ -24,4 +26,20 @@ anima-dalmatian = "anima_dalmatian.cli:main"
 
 [project.optional-dependencies]
 mlx = ["mlx>=0.10", "mlx-nn"]
+detector = ["ultralytics>=8.3"]
+diffusion = ["diffusers>=0.30", "transformers>=4.44", "accelerate>=0.33", "huggingface-hub"]
+serve = ["fastapi", "uvicorn[standard]", "python-multipart"]
+export = ["onnx", "onnxruntime"]
+eval = ["pycocotools"]
 dev = ["pytest", "ruff", "pre-commit"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "C4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"

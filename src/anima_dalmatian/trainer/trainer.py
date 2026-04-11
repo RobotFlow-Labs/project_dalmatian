@@ -133,15 +133,21 @@ class UAVGenTrainer:
 
         proto_emb = batch["prototype_embeddings"].to(self.device)
         proto_boxes = batch["prototype_boxes"].to(self.device)
-        bundle = self.conditioning(
-            prototype_embeddings=proto_emb,
-            prototype_boxes=proto_boxes,
-            text_global_embed=text_global,
-            text_instance_embed=text_instance,
-        )
 
-        prediction = self.backbone(noisy, timesteps=timesteps, context=bundle.fused())
-        loss = torch.nn.functional.mse_loss(prediction, target)
+        autocast_enabled = bool(self.config.bf16 and self.device.type == "cuda")
+        with torch.autocast(
+            device_type="cuda" if autocast_enabled else "cpu",
+            dtype=torch.bfloat16,
+            enabled=autocast_enabled,
+        ):
+            bundle = self.conditioning(
+                prototype_embeddings=proto_emb,
+                prototype_boxes=proto_boxes,
+                text_global_embed=text_global,
+                text_instance_embed=text_instance,
+            )
+            prediction = self.backbone(noisy, timesteps=timesteps, context=bundle.fused())
+            loss = torch.nn.functional.mse_loss(prediction, target.to(prediction.dtype))
 
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -169,6 +175,23 @@ class UAVGenTrainer:
         torch.save(payload, path)
         return path
 
+    def _prune_periodic_checkpoints(self, keep: int = 2) -> None:
+        """Keep only the most recent `keep` periodic checkpoints (step_*.pth).
+
+        ``best.pth`` and ``latest.pth`` are never touched — this only affects
+        the periodic `save_every` rotation so `/mnt/artifacts-datai/` does not
+        fill up on long runs.
+        """
+        periodic = sorted(
+            self.config.checkpoint_dir.glob("step_*.pth"),
+            key=lambda p: p.stat().st_mtime,
+        )
+        for stale in periodic[:-keep]:
+            try:
+                stale.unlink()
+            except OSError:
+                continue
+
     def log(self, metrics: dict) -> None:
         self.state.history.append({"step": self.state.step, **metrics})
         log_path = self.config.log_dir / "training_history.json"
@@ -193,6 +216,7 @@ class UAVGenTrainer:
                 self.save("best")
             if self.state.step % self.config.save_every == 0:
                 self.save(f"step_{self.state.step}")
+                self._prune_periodic_checkpoints(keep=2)
             if on_step is not None:
                 on_step(self.state.step, loss)
             self.log({"loss": loss})

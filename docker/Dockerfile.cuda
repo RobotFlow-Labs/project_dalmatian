@@ -1,0 +1,16 @@
+ARG BASE_IMAGE=anima-base:wave10
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY src ./src
+COPY configs ./configs
+COPY scripts ./scripts
+
+RUN uv pip install --system -e ".[detector,diffusion,export,eval]"
+
+CMD ["python", "-m", "anima_dalmatian", "--backend", "cuda", "status"]

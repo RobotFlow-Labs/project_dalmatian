@@ -35,8 +35,8 @@ class SplitIndices:
 def make_splits(
     total: int,
     seed: int = 42,
-    train_ratio: float = 0.8,
-    val_ratio: float = 0.1,
+    train_ratio: float = 0.9,
+    val_ratio: float = 0.05,
 ) -> SplitIndices:
     if total <= 0:
         raise ValueError("total must be positive")

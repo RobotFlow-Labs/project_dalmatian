@@ -10,9 +10,9 @@ def test_make_splits_are_disjoint_and_complete():
     splits = make_splits(total=100, seed=7)
     joined = splits.train + splits.val + splits.test
     assert sorted(joined) == list(range(100))
-    assert len(splits.train) == 80
-    assert len(splits.val) == 10
-    assert len(splits.test) == 10
+    assert len(splits.train) == 90
+    assert len(splits.val) == 5
+    assert len(splits.test) == 5
 
 
 def test_splits_save_load_roundtrip(tmp_path: Path):

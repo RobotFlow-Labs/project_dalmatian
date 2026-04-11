@@ -56,8 +56,8 @@ def build_parser() -> argparse.ArgumentParser:
     split = subparsers.add_parser("make-splits")
     split.add_argument("--total", type=int, required=True)
     split.add_argument("--seed", type=int, default=42)
-    split.add_argument("--train-ratio", type=float, default=0.8)
-    split.add_argument("--val-ratio", type=float, default=0.1)
+    split.add_argument("--train-ratio", type=float, default=0.9)
+    split.add_argument("--val-ratio", type=float, default=0.05)
     split.add_argument("--output", default="artifacts/splits.json")
 
     shard = subparsers.add_parser("write-shard")

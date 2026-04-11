@@ -1,11 +1,12 @@
-version: "3.8"
+version: "3.9"
 services:
-  dalmatian:
+  dalmatian-cuda:
     build:
       context: ..
-      dockerfile: docker/Dockerfile
+      dockerfile: docker/Dockerfile.cuda
     volumes:
       - /Volumes/AIFlowDev/RobotFlowLabs/datasets:/data:ro
+      - /mnt/artifacts-datai/checkpoints/project_dalmatian:/app/checkpoints
     environment:
       - ANIMA_BACKEND=cuda
     deploy:
@@ -15,3 +16,12 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+
+  dalmatian-mlx:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.mlx
+    volumes:
+      - /Volumes/AIFlowDev/RobotFlowLabs/datasets:/data:ro
+    environment:
+      - ANIMA_BACKEND=mlx

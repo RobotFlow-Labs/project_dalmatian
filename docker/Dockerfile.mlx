@@ -1,0 +1,27 @@
+ARG BASE_IMAGE=python:3.11-slim
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ANIMA_BACKEND=mlx
+
+# NOTE: MLX only runs natively on Apple Silicon. This image is built so the
+# Mac-side dev workflow stays reproducible — the container itself will fall
+# back to CPU when built on a non-Apple host. The backend selector still
+# prefers MLX when the runtime is available.
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY src ./src
+COPY configs ./configs
+COPY scripts ./scripts
+
+RUN python -m pip install --no-cache-dir uv \
+ && uv pip install --system -e ".[mlx,detector,eval]"
+
+CMD ["python", "-m", "anima_dalmatian", "--backend", "mlx", "status"]

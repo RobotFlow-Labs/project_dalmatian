@@ -89,10 +89,12 @@ GPUs 2-7 are running the NIGHTHAWK HiRes mega-dataset. Do not touch them. GPU 0-
 are reserved for downstream detector smoke tests only if the user explicitly asks.
 
 Commit plan:
-1. [ ] Foundation: `anima_module.yaml`, `PIPELINE_MAP.md`, deps refresh, settings cleanup
-2. [ ] FLUX diffusion trainer scaffold (conditioning, scheduler, training loop — no run)
-3. [ ] Dataset loaders (VisDrone/UAVDT/MegaUAV) + synthetic pipeline CLI
-4. [ ] Evaluation (mAP/AP50/AP75), export stubs (ONNX/TRT), FastAPI `serve.py`, `Dockerfile.serve`
-5. [ ] Hero page (`assets/hero.html` + `hero.png`), ROS2 node stub, README hero block
+1. [x] Foundation: `anima_module.yaml`, `PIPELINE_MAP.md`, deps refresh, prototype/refine bug fixes (8c4fae7)
+2. [x] FLUX diffusion trainer scaffold (conditioning, scheduler, training loop — no run) (1514fda)
+3. [x] Dataset loaders (VisDrone/UAVDT/MegaUAV) + synthetic pipeline CLI (166a82e)
+4. [x] Evaluation (mAP/AP50/AP75), export stubs (ONNX/TRT), FastAPI `serve.py`, `Dockerfile.serve` (8d9eaa1)
+5. [x] Hero page (`assets/hero.html` + `hero.png`), ROS2 node stub, README hero block (0ee70ef)
+6. [x] `/code-review` sweep + fixes: bf16 autocast, ckpt pruning, 90/5/5 splits, Dockerfile.{cuda,mlx}, serve uv (190ca9f)
 
-After each commit: `/code-review` sweeps the diff and fixes high-priority issues.
+All 6 commits pushed to `origin/main`. 14 tests pass. Training still deferred
+until NIGHTHAWK releases GPUs 2-7 and FLUX.1-dev + public datasets are staged.

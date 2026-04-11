@@ -52,6 +52,18 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--val", default="datasets/val/images")
     export.add_argument("--test", default="datasets/test/images")
     export.add_argument("--names", nargs="+", default=["car", "bus", "truck", "person"])
+
+    split = subparsers.add_parser("make-splits")
+    split.add_argument("--total", type=int, required=True)
+    split.add_argument("--seed", type=int, default=42)
+    split.add_argument("--train-ratio", type=float, default=0.8)
+    split.add_argument("--val-ratio", type=float, default=0.1)
+    split.add_argument("--output", default="artifacts/splits.json")
+
+    shard = subparsers.add_parser("write-shard")
+    shard.add_argument("--output", required=True)
+    shard.add_argument("--image-root", required=True)
+    shard.add_argument("--prompt", default="An aerial image.")
     return parser
 
 
@@ -90,6 +102,37 @@ def main() -> int:
             class_names=args.names,
         )
         target = write_yolo26_manifest(args.output, manifest)
+        print(target.as_posix())
+        return 0
+
+    if args.command == "make-splits":
+        from .data import make_splits
+
+        split_indices = make_splits(
+            total=args.total,
+            seed=args.seed,
+            train_ratio=args.train_ratio,
+            val_ratio=args.val_ratio,
+        )
+        target = split_indices.save(args.output)
+        print(target.as_posix())
+        return 0
+
+    if args.command == "write-shard":
+        from .data import SyntheticSampleRecord, write_layout_shard
+        from .data.synthetic import normalize_boxes
+
+        layout, _, embeddings = _demo_layout()
+        proto_boxes = normalize_boxes(layout)
+        proto_emb = [list(embeddings.get(i, (0.0, 0.0, 0.0))) for i in range(len(layout.objects))]
+        record = SyntheticSampleRecord(
+            image_path=f"{args.image_root}/{layout.image_id}.jpg",
+            prototype_embeddings=proto_emb,
+            prototype_boxes=proto_boxes,
+            global_prompt=args.prompt,
+            instance_prompts=[f"An aerial image of {item.label}." for item in layout.objects],
+        )
+        target = write_layout_shard(args.output, [record])
         print(target.as_posix())
         return 0
 
